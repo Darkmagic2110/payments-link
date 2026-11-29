@@ -68,9 +68,6 @@ input[type="number"], input[type="text"] {width: 100%;padding: 14px;font-size: 1
 <script src="https://checkout.flutterwave.com/v3.js"></script>
 
 <script>
-// SECURE SERVER-SIDE VERIFICATION:
-// The backend confirms each payment directly with Flutterwave before
-// crediting coins. No secret keys live in this page anymore.
 const VERIFY_URL = "https://telegram-guard.replit.app/api/onewin/verify-payment";
 
 const firebaseConfig = {apiKey: "AIzaSyDvFDByPPo9zgwKLdPaREz1OVMQCXmPfrs",authDomain: "bets-d795d.firebaseapp.com",databaseURL: "https://bets-d795d-default-rtdb.firebaseio.com",projectId: "bets-d795d"};
@@ -88,7 +85,7 @@ const onewinInput = document.getElementById("onewinIdInput");
 let selectedCountry = "", flutterwaveKey = null;
 
 const AFRICAN_RATES = {
-    "NG": {name: "Nigeria 🇳🇬", currency: "NGN", symbol: "₦", rate: 1, flutterwave: "NGN", minAmount: 1000, coins: 5},
+    "NG": {name: "Nigeria 🇳🇬", currency: "NGN", symbol: "₦", rate: 1, flutterwave: "NGN", minAmount: 2000, coins: 5}, // CHANGED FROM 1000 TO 2000
     "GH": {name: "Ghana 🇬🇭", currency: "GHS", symbol: "GH₵", rate: 0.045, flutterwave: "GHS", minAmount: 45, coins: 10},
     "ZA": {name: "South Africa 🇿🇦", currency: "ZAR", symbol: "R", rate: 0.11, flutterwave: "ZAR", minAmount: 25, coins: 5},
     "KE": {name: "Kenya 🇰🇪", currency: "KES", symbol: "KSh", rate: 2.3, flutterwave: "KES", minAmount: 200, coins: 5},
@@ -104,13 +101,11 @@ const AFRICAN_RATES = {
     "MW": {name: "Malawi 🇲🇼", currency: "MWK", symbol: "MK", rate: 80, flutterwave: "MWK", minAmount: 2000, coins: 5},
     "ZM": {name: "Zambia 🇿🇲", currency: "ZMW", symbol: "ZK", rate: 5, flutterwave: "ZMW", minAmount: 25, coins: 5},
     "ZW": {name: "Zimbabwe 🇿🇼", currency: "ZWL", symbol: "ZiG", rate: 6, flutterwave: "ZWL", minAmount: 30, coins: 5},
-    // ADDED
     "BF": {name: "Burkina Faso 🇧🇫", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
     "GM": {name: "Gambia 🇬🇲", currency: "GMD", symbol: "D", rate: 1, flutterwave: "GMD", minAmount: 75, coins: 5}
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-    // Build country list
     Object.keys(AFRICAN_RATES).forEach(code => {
         const div = document.createElement("div");
         div.className = "country-option";
@@ -128,7 +123,6 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function toast(msg) {const t = document.getElementById("toast");t.innerHTML = msg;t.className = "show";setTimeout(() => t.className = "", 3500);}
 
-// Open/Close dropdown
 countryDisplay.onclick = () => {
     countryDropdown.style.display = countryDropdown.style.display === "block"? "none" : "block";
     if(countryDropdown.style.display === "block") countrySearch.focus();
@@ -137,7 +131,6 @@ document.addEventListener("click", (e) => {
     if(!e.target.closest(".country-wrapper")) countryDropdown.style.display = "none";
 })
 
-// Search filter
 countrySearch.oninput = () => {
     const filter = countrySearch.value.toLowerCase();
     document.querySelectorAll(".country-option").forEach(opt => {
@@ -169,7 +162,6 @@ function validateAmount(amount, countryCode) {
     return { valid: true, coins };
 }
 
-// Ask OUR backend to confirm the payment with Flutterwave and credit coins.
 async function verifyWithServer(tx_ref) {
     try {
         const response = await fetch(VERIFY_URL, {
@@ -183,9 +175,6 @@ async function verifyWithServer(tx_ref) {
 
 async function verifyAndCredit(buyer1winId, tx_ref) {
     document.getElementById("depositStatus").innerHTML = "⏳ Verifying payment...";
-
-    // Retry a few times — the payment can take a moment to appear on
-    // Flutterwave's side right after checkout.
     let result = null;
     for (let attempt = 0; attempt < 4; attempt++) {
         result = await verifyWithServer(tx_ref);
@@ -199,13 +188,10 @@ async function verifyAndCredit(buyer1winId, tx_ref) {
         await db.ref("public_transactions").push({
             type: "deposit", coins: result.coins, ref: tx_ref, time: Date.now(), onewinId: buyer1winId
         }).catch(()=>{});
-
         localStorage.removeItem("lastPayment");
         toast(`✅ +${result.coins} Coins Credited! Check your bot balance.`);
         setTimeout(() => { window.location.href = "index.html"; }, 2500);
     } else if (result && result.error === "not_found") {
-        // Payment still processing — the Flutterwave webhook will credit
-        // the coins automatically within a few minutes.
         localStorage.removeItem("lastPayment");
         toast("⏳ Payment is processing. Your coins will be credited automatically — check your bot balance in a few minutes.");
     } else if (result && result.error === "not_successful") {
@@ -227,17 +213,13 @@ function checkPendingPayment() {
             localStorage.removeItem("lastPayment");
             toast("Payment was not completed");
         } else {
-            // Whatever the URL says, the SERVER decides using Flutterwave.
             verifyAndCredit(saved.buyer1winId, tx_ref);
         }
     } else if (saved.tx_ref) {
-        // Buyer came back without URL params (e.g. closed the checkout tab
-        // after paying) — still check with the server just in case.
         verifyAndCredit(saved.buyer1winId, saved.tx_ref);
     }
 }
 
-// LOAD FLUTTERWAVE KEY WITH ERROR CHECK
 db.ref("settings/flutterwaveKeys/public").once("value").then(snap => {
     flutterwaveKey = snap.val() || "";
     if(!flutterwaveKey) {
@@ -253,11 +235,7 @@ async function startPayment(amountRaw, coins, countryCode, buyer1winId) {
     const c = AFRICAN_RATES[countryCode];
     let payment_options = "card";
     if(countryCode === "NG") payment_options = "card, banktransfer, ussd";
-    // IMPORTANT: tx_ref now includes the buyer's 1WIN ID so the backend
-    // (and the Flutterwave webhook) know who to credit even if the buyer
-    // never returns to this page. Format: DM-<1winID>-<timestamp>
     const tx_ref = "DM-" + buyer1winId + "-" + Date.now();
-
     const randomNum = Math.floor(Math.random() * 90000) + 10000;
     const guestEmail = `guest${randomNum}@darkmagic.ai`;
 
@@ -274,8 +252,6 @@ async function startPayment(amountRaw, coins, countryCode, buyer1winId) {
         customer: { email: guestEmail },
         meta: { onewin_id: buyer1winId, coins: coins },
         callback: async function (response) {
-            // Never trust the checkout response alone — the server verifies
-            // with Flutterwave before crediting anything.
             await verifyAndCredit(buyer1winId, tx_ref);
         },
         onclose: () => toast("Payment window closed")
