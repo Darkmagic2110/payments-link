@@ -65,14 +65,13 @@ input[type="number"], input[type="text"] {width: 100%;padding: 14px;font-size: 1
 
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-<!-- KORAPAY: No frontend checkout script needed. Backend creates the charge. -->
+<script src="https://korapay.com/js/korapay.js"></script>
 
 <script>
 // SECURE SERVER-SIDE VERIFICATION:
 // The backend confirms each payment directly with Korapay before
 // crediting coins. No secret keys live in this page anymore.
 const VERIFY_URL = "https://telegram-guard.replit.app/api/onewin/verify-payment";
-const INIT_URL = "https://telegram-guard.replit.app/api/onewin/korapay-initialize";
 
 const firebaseConfig = {apiKey: "AIzaSyDvFDByPPo9zgwKLdPaREz1OVMQCXmPfrs",authDomain: "bets-d795d.firebaseapp.com",databaseURL: "https://bets-d795d-default-rtdb.firebaseio.com",projectId: "bets-d795d"};
 if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
@@ -86,10 +85,10 @@ const depositInput = document.getElementById("depositAmount");
 const amountLabel = document.getElementById("amountLabel");
 const coinRate = document.getElementById("coinRate");
 const onewinInput = document.getElementById("onewinIdInput");
-let selectedCountry = "";
+let selectedCountry = "", korapayKey = null;
 
 const AFRICAN_RATES = {
-    "NG": {name: "Nigeria 🇳🇬", currency: "NGN", symbol: "₦", rate: 1, korapay: "NGN", minAmount: 2000, coins: 10},
+    "NG": {name: "Nigeria 🇳🇬", currency: "NGN", symbol: "₦", rate: 1, korapay: "NGN", minAmount: 2000, coins: 10}, // CHANGED: 2000 = 10 Coins
     "GH": {name: "Ghana 🇬🇭", currency: "GHS", symbol: "GH₵", rate: 0.045, korapay: "GHS", minAmount: 45, coins: 10},
     "ZA": {name: "South Africa 🇿🇦", currency: "ZAR", symbol: "R", rate: 0.11, korapay: "ZAR", minAmount: 25, coins: 5},
     "KE": {name: "Kenya 🇰🇪", currency: "KES", symbol: "KSh", rate: 2.3, korapay: "KES", minAmount: 200, coins: 5},
@@ -105,11 +104,13 @@ const AFRICAN_RATES = {
     "MW": {name: "Malawi 🇲🇼", currency: "MWK", symbol: "MK", rate: 80, korapay: "MWK", minAmount: 2000, coins: 5},
     "ZM": {name: "Zambia 🇿🇲", currency: "ZMW", symbol: "ZK", rate: 5, korapay: "ZMW", minAmount: 25, coins: 5},
     "ZW": {name: "Zimbabwe 🇿🇼", currency: "ZWL", symbol: "ZiG", rate: 6, korapay: "ZWL", minAmount: 30, coins: 5},
+    // ADDED
     "BF": {name: "Burkina Faso 🇧🇫", currency: "XOF", symbol: "CFA", rate: 12, korapay: "XOF", minAmount: 1000, coins: 5},
     "GM": {name: "Gambia 🇬🇲", currency: "GMD", symbol: "D", rate: 1, korapay: "GMD", minAmount: 75, coins: 5}
 };
 
 document.addEventListener("DOMContentLoaded", () => {
+    // Build country list
     Object.keys(AFRICAN_RATES).forEach(code => {
         const div = document.createElement("div");
         div.className = "country-option";
@@ -127,6 +128,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
 function toast(msg) {const t = document.getElementById("toast");t.innerHTML = msg;t.className = "show";setTimeout(() => t.className = "", 3500);}
 
+// Open/Close dropdown
 countryDisplay.onclick = () => {
     countryDropdown.style.display = countryDropdown.style.display === "block"? "none" : "block";
     if(countryDropdown.style.display === "block") countrySearch.focus();
@@ -135,6 +137,7 @@ document.addEventListener("click", (e) => {
     if(!e.target.closest(".country-wrapper")) countryDropdown.style.display = "none";
 })
 
+// Search filter
 countrySearch.oninput = () => {
     const filter = countrySearch.value.toLowerCase();
     document.querySelectorAll(".country-option").forEach(opt => {
@@ -180,6 +183,9 @@ async function verifyWithServer(tx_ref) {
 
 async function verifyAndCredit(buyer1winId, tx_ref) {
     document.getElementById("depositStatus").innerHTML = "⏳ Verifying payment...";
+
+    // Retry a few times — the payment can take a moment to appear on
+    // Korapay's side right after checkout.
     let result = null;
     for (let attempt = 0; attempt < 4; attempt++) {
         result = await verifyWithServer(tx_ref);
@@ -198,6 +204,8 @@ async function verifyAndCredit(buyer1winId, tx_ref) {
         toast(`✅ +${result.coins} Coins Credited! Check your bot balance.`);
         setTimeout(() => { window.location.href = "index.html"; }, 2500);
     } else if (result && result.error === "not_found") {
+        // Payment still processing — the Korapay webhook will credit
+        // the coins automatically within a few minutes.
         localStorage.removeItem("lastPayment");
         toast("⏳ Payment is processing. Your coins will be credited automatically — check your bot balance in a few minutes.");
     } else if (result && result.error === "not_successful") {
@@ -211,8 +219,7 @@ async function verifyAndCredit(buyer1winId, tx_ref) {
 function checkPendingPayment() {
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get("status");
-    // Korapay returns ?reference=DM-... on redirect, Flutterwave used ?tx_ref=
-    // We support both so old links still work.
+    // Korapay returns ?reference= on redirect, support both
     const tx_ref = urlParams.get("tx_ref") || urlParams.get("reference");
     const saved = JSON.parse(localStorage.getItem("lastPayment") || "{}");
 
@@ -221,15 +228,29 @@ function checkPendingPayment() {
             localStorage.removeItem("lastPayment");
             toast("Payment was not completed");
         } else {
+            // Whatever the URL says, the SERVER decides using Korapay.
             verifyAndCredit(saved.buyer1winId, tx_ref);
         }
     } else if (tx_ref && saved.tx_ref === tx_ref) {
-        // Korapay redirect without status - still verify with server
         verifyAndCredit(saved.buyer1winId, tx_ref);
     } else if (saved.tx_ref) {
+        // Buyer came back without URL params (e.g. closed the checkout tab
+        // after paying) — still check with the server just in case.
         verifyAndCredit(saved.buyer1winId, saved.tx_ref);
     }
 }
+
+// LOAD KORAPAY KEY WITH ERROR CHECK
+db.ref("settings/korapayKeys/public").once("value").then(snap => {
+    korapayKey = snap.val() || "";
+    if(!korapayKey) {
+        toast("⚠️ Payment key failed to load. Check Firebase Rules");
+        console.log("Korapay key is null");
+    }
+}).catch(err => {
+    toast("⚠️ Cannot read payment key. Check Firebase Rules");
+    console.error(err);
+});
 
 async function startPayment(amountRaw, coins, countryCode, buyer1winId) {
     const c = AFRICAN_RATES[countryCode];
@@ -244,37 +265,20 @@ async function startPayment(amountRaw, coins, countryCode, buyer1winId) {
     localStorage.setItem("onewinId", buyer1winId);
     localStorage.setItem("lastPayment", JSON.stringify({tx_ref, coins, amountRaw, countryCode, buyer1winId}));
 
-    document.getElementById("depositStatus").innerHTML = "⏳ Redirecting to Korapay...";
-
-    try {
-        // Ask OUR backend to create a Korapay charge and give us checkout_url
-        const res = await fetch(INIT_URL, {
-            method: "POST",
-            headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({
-                tx_ref: tx_ref,
-                reference: tx_ref,
-                amount: amountRaw,
-                currency: c.korapay,
-                email: guestEmail,
-                onewin_id: buyer1winId,
-                coins: coins,
-                redirect_url: window.location.href.split("?")[0]
-            })
-        });
-
-        const data = await res.json();
-
-        if (data.success && data.checkout_url) {
-            window.location.href = data.checkout_url;
-        } else {
-            document.getElementById("depositStatus").innerHTML = "";
-            toast("❌ Could not start payment. " + (data.message || data.error || "Try again"));
+    KorapayInline({
+        key: korapayKey,
+        amount: amountRaw,
+        currency: c.korapay,
+        reference: tx_ref,
+        customer: { email: guestEmail, name: "Guest " + buyer1winId },
+        metadata: { onewin_id: buyer1winId, coins: coins },
+        onClose: () => toast("Payment window closed"),
+        onSuccess: async function (response) {
+            // Never trust the checkout response alone — the server verifies
+            // with Korapay before crediting anything.
+            await verifyAndCredit(buyer1winId, tx_ref);
         }
-    } catch(e) {
-        document.getElementById("depositStatus").innerHTML = "";
-        toast("❌ Server connection error");
-    }
+    });
 }
 
 document.getElementById("submitDepositBtn").onclick = () => {
@@ -286,6 +290,7 @@ document.getElementById("submitDepositBtn").onclick = () => {
     if (!amountRaw || amountRaw <= 0) return toast("Enter a valid amount");
     const check = validateAmount(amountRaw, selectedCountry);
     if (!check.valid) return toast(check.msg);
+    if (!korapayKey) return toast("Payment key not loaded. Refresh page.");
     startPayment(amountRaw, check.coins, selectedCountry, buyer1winId);
 };
 </script>
