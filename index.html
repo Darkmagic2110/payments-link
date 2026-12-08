@@ -65,13 +65,14 @@ input[type="number"], input[type="text"] {width: 100%;padding: 14px;font-size: 1
 
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
 <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
-<script src="https://checkout.flutterwave.com/v3.js"></script>
+<script src="https://korablobstorage.blob.core.windows.net/modal-bucket/korapay-collections.min.js"></script>
 
 <script>
 // SECURE SERVER-SIDE VERIFICATION:
-// The backend confirms each payment directly with Flutterwave before
-// crediting coins. No secret keys live in this page anymore.
+// The backend confirms each payment directly with Kora Pay before
+// crediting coins. No secret keys live in this page.
 const VERIFY_URL = "https://telegram-guard.replit.app/api/onewin/verify-payment";
+const WEBHOOK_URL = "https://telegram-guard.replit.app/api/onewin/kora-webhook";
 
 const firebaseConfig = {apiKey: "AIzaSyDvFDByPPo9zgwKLdPaREz1OVMQCXmPfrs",authDomain: "bets-d795d.firebaseapp.com",databaseURL: "https://bets-d795d-default-rtdb.firebaseio.com",projectId: "bets-d795d"};
 if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
@@ -85,32 +86,30 @@ const depositInput = document.getElementById("depositAmount");
 const amountLabel = document.getElementById("amountLabel");
 const coinRate = document.getElementById("coinRate");
 const onewinInput = document.getElementById("onewinIdInput");
-let selectedCountry = "", flutterwaveKey = null;
+let selectedCountry = "", koraPublicKey = null;
 
 const AFRICAN_RATES = {
-    "NG": {name: "Nigeria 🇳🇬", currency: "NGN", symbol: "₦", rate: 1, flutterwave: "NGN", minAmount: 2000, coins: 10}, // CHANGED: 2000 = 10 Coins
-    "GH": {name: "Ghana 🇬🇭", currency: "GHS", symbol: "GH₵", rate: 0.045, flutterwave: "GHS", minAmount: 45, coins: 10},
-    "ZA": {name: "South Africa 🇿🇦", currency: "ZAR", symbol: "R", rate: 0.11, flutterwave: "ZAR", minAmount: 25, coins: 5},
-    "KE": {name: "Kenya 🇰🇪", currency: "KES", symbol: "KSh", rate: 2.3, flutterwave: "KES", minAmount: 200, coins: 5},
-    "UG": {name: "Uganda 🇺🇬", currency: "UGX", symbol: "USh", rate: 70, flutterwave: "UGX", minAmount: 3000, coins: 5},
-    "TZ": {name: "Tanzania 🇹🇿", currency: "TZS", symbol: "TSh", rate: 45, flutterwave: "TZS", minAmount: 2500, coins: 5},
-    "CM": {name: "Cameroon 🇨🇲", currency: "XAF", symbol: "FCFA", rate: 12, flutterwave: "XAF", minAmount: 1000, coins: 5},
-    "SN": {name: "Senegal 🇸🇳", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
-    "CI": {name: "Ivory Coast 🇨🇮", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
-    "BJ": {name: "Benin 🇧🇯", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
-    "BW": {name: "Botswana 🇧🇼", currency: "BWP", symbol: "P", rate: 3.5, flutterwave: "BWP", minAmount: 100, coins: 5},
-    "TG": {name: "Togo 🇹🇬", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
-    "NE": {name: "Niger 🇳🇪", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
-    "MW": {name: "Malawi 🇲🇼", currency: "MWK", symbol: "MK", rate: 80, flutterwave: "MWK", minAmount: 2000, coins: 5},
-    "ZM": {name: "Zambia 🇿🇲", currency: "ZMW", symbol: "ZK", rate: 5, flutterwave: "ZMW", minAmount: 25, coins: 5},
-    "ZW": {name: "Zimbabwe 🇿🇼", currency: "ZWL", symbol: "ZiG", rate: 6, flutterwave: "ZWL", minAmount: 30, coins: 5},
-    // ADDED
-    "BF": {name: "Burkina Faso 🇧🇫", currency: "XOF", symbol: "CFA", rate: 12, flutterwave: "XOF", minAmount: 1000, coins: 5},
-    "GM": {name: "Gambia 🇬🇲", currency: "GMD", symbol: "D", rate: 1, flutterwave: "GMD", minAmount: 75, coins: 5}
+    "NG": {name: "Nigeria 🇳🇬", currency: "NGN", symbol: "₦", rate: 1, minAmount: 2000, coins: 10},
+    "GH": {name: "Ghana 🇬🇭", currency: "GHS", symbol: "GH₵", rate: 0.045, minAmount: 45, coins: 10},
+    "ZA": {name: "South Africa 🇿🇦", currency: "ZAR", symbol: "R", rate: 0.11, minAmount: 25, coins: 5},
+    "KE": {name: "Kenya 🇰🇪", currency: "KES", symbol: "KSh", rate: 2.3, minAmount: 200, coins: 5},
+    "UG": {name: "Uganda 🇺🇬", currency: "UGX", symbol: "USh", rate: 70, minAmount: 3000, coins: 5},
+    "TZ": {name: "Tanzania 🇹🇿", currency: "TZS", symbol: "TSh", rate: 45, minAmount: 2500, coins: 5},
+    "CM": {name: "Cameroon 🇨🇲", currency: "XAF", symbol: "FCFA", rate: 12, minAmount: 1000, coins: 5},
+    "SN": {name: "Senegal 🇸🇳", currency: "XOF", symbol: "CFA", rate: 12, minAmount: 1000, coins: 5},
+    "CI": {name: "Ivory Coast 🇨🇮", currency: "XOF", symbol: "CFA", rate: 12, minAmount: 1000, coins: 5},
+    "BJ": {name: "Benin 🇧🇯", currency: "XOF", symbol: "CFA", rate: 12, minAmount: 1000, coins: 5},
+    "BW": {name: "Botswana 🇧🇼", currency: "BWP", symbol: "P", rate: 3.5, minAmount: 100, coins: 5},
+    "TG": {name: "Togo 🇹🇬", currency: "XOF", symbol: "CFA", rate: 12, minAmount: 1000, coins: 5},
+    "NE": {name: "Niger 🇳🇪", currency: "XOF", symbol: "CFA", rate: 12, minAmount: 1000, coins: 5},
+    "MW": {name: "Malawi 🇲🇼", currency: "MWK", symbol: "MK", rate: 80, minAmount: 2000, coins: 5},
+    "ZM": {name: "Zambia 🇿🇲", currency: "ZMW", symbol: "ZK", rate: 5, minAmount: 25, coins: 5},
+    "ZW": {name: "Zimbabwe 🇿🇼", currency: "ZWL", symbol: "ZiG", rate: 6, minAmount: 30, coins: 5},
+    "BF": {name: "Burkina Faso 🇧🇫", currency: "XOF", symbol: "CFA", rate: 12, minAmount: 1000, coins: 5},
+    "GM": {name: "Gambia 🇬🇲", currency: "GMD", symbol: "D", rate: 1, minAmount: 75, coins: 5}
 };
 
 document.addEventListener("DOMContentLoaded", () => {
-    // Build country list
     Object.keys(AFRICAN_RATES).forEach(code => {
         const div = document.createElement("div");
         div.className = "country-option";
@@ -121,7 +120,7 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     const savedId = localStorage.getItem("onewinId");
-    if(savedId) onewinInput.value = savedId;
+    if (savedId) onewinInput.value = savedId;
 
     checkPendingPayment();
 });
@@ -130,20 +129,20 @@ function toast(msg) {const t = document.getElementById("toast");t.innerHTML = ms
 
 // Open/Close dropdown
 countryDisplay.onclick = () => {
-    countryDropdown.style.display = countryDropdown.style.display === "block"? "none" : "block";
-    if(countryDropdown.style.display === "block") countrySearch.focus();
-}
+    countryDropdown.style.display = countryDropdown.style.display === "block" ? "none" : "block";
+    if (countryDropdown.style.display === "block") countrySearch.focus();
+};
 document.addEventListener("click", (e) => {
-    if(!e.target.closest(".country-wrapper")) countryDropdown.style.display = "none";
-})
+    if (!e.target.closest(".country-wrapper")) countryDropdown.style.display = "none";
+});
 
 // Search filter
 countrySearch.oninput = () => {
     const filter = countrySearch.value.toLowerCase();
     document.querySelectorAll(".country-option").forEach(opt => {
-        opt.classList.toggle("hidden",!opt.textContent.toLowerCase().includes(filter));
-    })
-}
+        opt.classList.toggle("hidden", !opt.textContent.toLowerCase().includes(filter));
+    });
+};
 
 function selectCountry(code, name) {
     selectedCountry = code;
@@ -162,34 +161,36 @@ function selectCountry(code, name) {
 
 function validateAmount(amount, countryCode) {
     const c = AFRICAN_RATES[countryCode];
-    if(!c) return {valid: false, msg: "Select country first"};
+    if (!c) return {valid: false, msg: "Select country first"};
     if (amount < c.minAmount) return { valid: false, msg: `Minimum deposit is ${c.symbol}${c.minAmount}` };
     const coins = Math.floor(amount / (c.minAmount / c.coins));
     if (coins < c.coins) return { valid: false, msg: `Minimum ${c.coins} coins. Deposit at least ${c.symbol}${c.minAmount}` };
     return { valid: true, coins };
 }
 
-// Ask OUR backend to confirm the payment with Flutterwave and credit coins.
-async function verifyWithServer(tx_ref) {
+// Ask OUR backend to confirm the payment with Kora Pay and credit coins.
+async function verifyWithServer(reference) {
     try {
         const response = await fetch(VERIFY_URL, {
             method: "POST",
             headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({ tx_ref: tx_ref })
+            body: JSON.stringify({ reference: reference, tx_ref: reference })
         });
         return await response.json();
-    } catch(e) {return {success: false, error: "network", message: "Server connection error"};}
+    } catch (e) {
+        return {success: false, error: "network", message: "Server connection error"};
+    }
 }
 
-async function verifyAndCredit(buyer1winId, tx_ref) {
+async function verifyAndCredit(buyer1winId, reference) {
     document.getElementById("depositStatus").innerHTML = "⏳ Verifying payment...";
 
-    // Retry a few times — the payment can take a moment to appear on
-    // Flutterwave's side right after checkout.
+    // Retry a few times — the payment can take a moment to settle on
+    // Kora Pay's side right after checkout.
     let result = null;
     for (let attempt = 0; attempt < 4; attempt++) {
-        result = await verifyWithServer(tx_ref);
-        if (result.success || (result.error!== "not_found" && result.error!== "network")) break;
+        result = await verifyWithServer(reference);
+        if (result.success || (result.error !== "not_found" && result.error !== "network")) break;
         document.getElementById("depositStatus").innerHTML = "⏳ Still confirming payment... please wait";
         await new Promise(r => setTimeout(r, 4000));
     }
@@ -197,14 +198,14 @@ async function verifyAndCredit(buyer1winId, tx_ref) {
 
     if (result && result.success) {
         await db.ref("public_transactions").push({
-            type: "deposit", coins: result.coins, ref: tx_ref, time: Date.now(), onewinId: buyer1winId
-        }).catch(()=>{});
+            type: "deposit", coins: result.coins, ref: reference, time: Date.now(), onewinId: buyer1winId
+        }).catch(() => {});
 
         localStorage.removeItem("lastPayment");
         toast(`✅ +${result.coins} Coins Credited! Check your bot balance.`);
         setTimeout(() => { window.location.href = "index.html"; }, 2500);
     } else if (result && result.error === "not_found") {
-        // Payment still processing — the Flutterwave webhook will credit
+        // Payment still processing — the Kora Pay webhook will credit
         // the coins automatically within a few minutes.
         localStorage.removeItem("lastPayment");
         toast("⏳ Payment is processing. Your coins will be credited automatically — check your bot balance in a few minutes.");
@@ -212,73 +213,106 @@ async function verifyAndCredit(buyer1winId, tx_ref) {
         localStorage.removeItem("lastPayment");
         toast("❌ Payment was not completed. No coins were credited.");
     } else {
-        toast(`❌ ${(result && (result.message || result.error)) || "Verification failed. Contact support with ref: " + tx_ref}`);
+        toast(`❌ ${(result && (result.message || result.error)) || "Verification failed. Contact support with ref: " + reference}`);
     }
 }
 
 function checkPendingPayment() {
     const urlParams = new URLSearchParams(window.location.search);
     const status = urlParams.get("status");
-    const tx_ref = urlParams.get("tx_ref");
+    const reference = urlParams.get("reference") || urlParams.get("tx_ref");
     const saved = JSON.parse(localStorage.getItem("lastPayment") || "{}");
+    const savedRef = saved.reference || saved.tx_ref;
 
-    if (status && tx_ref && saved.tx_ref === tx_ref) {
+    if (reference && savedRef === reference) {
         if (status === "cancelled" || status === "failed") {
             localStorage.removeItem("lastPayment");
             toast("Payment was not completed");
         } else {
-            // Whatever the URL says, the SERVER decides using Flutterwave.
-            verifyAndCredit(saved.buyer1winId, tx_ref);
+            // Whatever the URL says, the SERVER decides using Kora Pay.
+            verifyAndCredit(saved.buyer1winId, reference);
         }
-    } else if (saved.tx_ref) {
+    } else if (savedRef) {
         // Buyer came back without URL params (e.g. closed the checkout tab
         // after paying) — still check with the server just in case.
-        verifyAndCredit(saved.buyer1winId, saved.tx_ref);
+        verifyAndCredit(saved.buyer1winId, savedRef);
     }
 }
 
-// LOAD FLUTTERWAVE KEY WITH ERROR CHECK
-db.ref("settings/flutterwaveKeys/public").once("value").then(snap => {
-    flutterwaveKey = snap.val() || "";
-    if(!flutterwaveKey) {
-        toast("⚠️ Payment key failed to load. Check Firebase Rules");
-        console.log("Flutterwave key is null");
+// LOAD KORA PAY PUBLIC KEY FROM FIREBASE
+// Reads settings/koraKeys/public first; falls back to settings/flutterwaveKeys/public
+// if a Kora public key (pk_...) was placed there.
+async function loadKoraPublicKey() {
+    try {
+        const koraSnap = await db.ref("settings/koraKeys/public").once("value");
+        let key = (koraSnap.val() || "").trim();
+        if (!key) {
+            const legacySnap = await db.ref("settings/flutterwaveKeys/public").once("value");
+            const legacyVal = (legacySnap.val() || "").trim();
+            if (legacyVal.startsWith("pk_")) key = legacyVal;
+        }
+        koraPublicKey = key || null;
+        if (!koraPublicKey) {
+            toast("⚠️ Kora Pay public key not found in Firebase.");
+            console.log("Kora public key is null — set settings/koraKeys/public in Firebase");
+        }
+    } catch (err) {
+        toast("⚠️ Cannot read payment key. Check Firebase Rules");
+        console.error(err);
     }
-}).catch(err => {
-    toast("⚠️ Cannot read payment key. Check Firebase Rules");
-    console.error(err);
-});
+}
+loadKoraPublicKey();
 
 async function startPayment(amountRaw, coins, countryCode, buyer1winId) {
+    if (typeof window.Korapay === "undefined" || !window.Korapay.initialize) {
+        toast("⚠️ Kora Pay checkout failed to load. Refresh page.");
+        return;
+    }
+
     const c = AFRICAN_RATES[countryCode];
-    let payment_options = "card";
-    if(countryCode === "NG") payment_options = "card, banktransfer, ussd";
-    // IMPORTANT: tx_ref now includes the buyer's 1WIN ID so the backend
-    // (and the Flutterwave webhook) know who to credit even if the buyer
+    // IMPORTANT: reference includes the buyer's 1WIN ID so the backend
+    // (and the Kora Pay webhook) know who to credit even if the buyer
     // never returns to this page. Format: DM-<1winID>-<timestamp>
-    const tx_ref = "DM-" + buyer1winId + "-" + Date.now();
+    const reference = "DM-" + buyer1winId + "-" + Date.now();
 
     const randomNum = Math.floor(Math.random() * 90000) + 10000;
     const guestEmail = `guest${randomNum}@darkmagic.ai`;
 
     localStorage.setItem("onewinId", buyer1winId);
-    localStorage.setItem("lastPayment", JSON.stringify({tx_ref, coins, amountRaw, countryCode, buyer1winId}));
+    localStorage.setItem("lastPayment", JSON.stringify({
+        reference, tx_ref: reference, coins, amountRaw, countryCode, buyer1winId
+    }));
 
-    FlutterwaveCheckout({
-        public_key: flutterwaveKey,
-        tx_ref: tx_ref,
+    window.Korapay.initialize({
+        key: koraPublicKey,
+        reference: reference,
         amount: amountRaw,
-        currency: c.flutterwave,
-        payment_options: payment_options,
-        redirect_url: window.location.href.split("?")[0],
-        customer: { email: guestEmail },
-        meta: { onewin_id: buyer1winId, coins: coins },
-        callback: async function (response) {
-            // Never trust the checkout response alone — the server verifies
-            // with Flutterwave before crediting anything.
-            await verifyAndCredit(buyer1winId, tx_ref);
+        currency: c.currency,
+        customer: {
+            name: "1Win " + buyer1winId,
+            email: guestEmail
         },
-        onclose: () => toast("Payment window closed")
+        notification_url: WEBHOOK_URL,
+        narration: `Dark Magic AI Coins (${coins} coins)`,
+        metadata: {
+            "onewin-id": buyer1winId,
+            "coins": coins
+        },
+        onSuccess: async function () {
+            // Never trust the checkout callback alone — the server verifies
+            // with Kora Pay before crediting anything.
+            await verifyAndCredit(buyer1winId, reference);
+        },
+        onFailed: function () {
+            localStorage.removeItem("lastPayment");
+            toast("❌ Payment failed. No coins were credited.");
+        },
+        onPending: function () {
+            toast("⏳ Payment pending — coins will be credited automatically once confirmed.");
+        },
+        onClose: function () {
+            toast("Payment window closed");
+        }
     });
 }
 
@@ -291,7 +325,7 @@ document.getElementById("submitDepositBtn").onclick = () => {
     if (!amountRaw || amountRaw <= 0) return toast("Enter a valid amount");
     const check = validateAmount(amountRaw, selectedCountry);
     if (!check.valid) return toast(check.msg);
-    if (!flutterwaveKey) return toast("Payment key not loaded. Refresh page.");
+    if (!koraPublicKey) return toast("Payment key not loaded. Refresh page.");
     startPayment(amountRaw, check.coins, selectedCountry, buyer1winId);
 };
 </script>
